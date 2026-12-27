@@ -1,0 +1,4 @@
+# Copy this file to github.txt.
+# People listed here are never followed or unfollowed by the tool.
+# One username per line. Upper and lower case are treated the same.
+some-username

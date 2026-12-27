@@ -1,0 +1,9 @@
+# Private to you
+.env
+state/
+exceptions/*.txt
+!exceptions/*.example.txt
+
+__pycache__/
+*.pyc
+.DS_Store
