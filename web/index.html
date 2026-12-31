@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- The browser enforces this: scripts here can't send data to any server, even by mistake. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'"
+    />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="description" content="See who doesn't follow you back on Instagram, without signing in." />
+    <title>mutuals: see who doesn't follow you back</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1 id="title" tabindex="-1">See who doesn't follow you back on Instagram</h1>
+      <noscript><p class="message">This page needs JavaScript to read your file.</p></noscript>
+
+      <div id="start">
+        <p class="lead">
+          Instagram can give you a copy of your follower lists. Open it here to compare them. You don't sign in, and
+          the file stays on your device.
+        </p>
+
+        <div class="drop" id="drop">
+          <input type="file" id="file" accept=".zip,application/zip" aria-label="Instagram export zip" hidden />
+          <button type="button" class="primary" id="choose">Choose your Instagram zip</button>
+          <p>or drop it here</p>
+        </div>
+        <p id="reading" role="status"></p>
+        <p id="error" class="message" role="alert" hidden></p>
+        <button type="button" id="back" hidden>Back to your results</button>
+
+        <section aria-labelledby="get-file">
+          <h2 id="get-file">Get your file from Instagram</h2>
+          <ol>
+            <li>
+              Open
+              <a href="https://accountscenter.instagram.com/info_and_permissions/" target="_blank" rel="noreferrer"
+                >Your information and permissions</a
+              >
+              in Accounts Center, then choose <b>Export your information</b>.
+            </li>
+            <li>Create an export, pick the account you want to check, and export to your device.</li>
+            <li>
+              Change these three settings before you start:
+              <dl>
+                <div>
+                  <dt>Information</dt>
+                  <dd>Followers and following</dd>
+                </div>
+                <div>
+                  <dt>Date range</dt>
+                  <dd>All time</dd>
+                </div>
+                <div>
+                  <dt>Format</dt>
+                  <dd>JSON</dd>
+                </div>
+              </dl>
+            </li>
+            <li>Wait for Instagram to prepare it. This can take from minutes to days.</li>
+            <li>Download the zip and open it here. Don't unzip or rename it.</li>
+          </ol>
+        </section>
+      </div>
+
+      <div id="results" hidden>
+        <div class="source">
+          <p class="lead" id="source"></p>
+          <button type="button" class="quiet" id="another">Open another export</button>
+        </div>
+        <p id="range" class="message" hidden></p>
+
+        <div class="overlap">
+          <p id="following-label"></p>
+          <div class="bars" id="bars" aria-hidden="true">
+            <span class="following"></span><span class="following shared"></span>
+            <span class="followers shared"></span><span class="followers"></span>
+          </div>
+          <p id="followers-label"></p>
+        </div>
+
+        <div role="tablist" aria-label="Lists" id="tabs">
+          <button type="button" role="tab" id="tab-unreturned" aria-controls="panel"></button>
+          <button type="button" role="tab" id="tab-fans" aria-controls="panel"></button>
+          <button type="button" role="tab" id="tab-skipped" aria-controls="panel"></button>
+        </div>
+        <div role="tabpanel" id="panel" tabindex="0"></div>
+      </div>
+      <p id="announce" class="visually-hidden" role="status"></p>
+    </main>
+  </body>
+</html>

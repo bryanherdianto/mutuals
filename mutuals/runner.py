@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Optional
 
 from .core import Account
-from .platforms.base import ActionRejectedError, Platform, PlatformError, RateLimitError
+from .github import ActionRejectedError, GitHub, GitHubError, RateLimitError
 
 PAUSE_SECONDS = 2.0
 
@@ -25,16 +25,16 @@ class RunResult:
 
 
 def apply_changes(
-    platform: Platform,
+    github: GitHub,
     follows: list[Account],
     unfollows: list[Account],
     sleep: Callable[[float], None] = time.sleep,
     log: Callable[[str], None] = print,
 ) -> RunResult:
     result = RunResult()
-    steps = [("Follow", platform.follow, account, result.followed, result.failed_follows) for account in follows]
+    steps = [("Follow", github.follow, account, result.followed, result.failed_follows) for account in follows]
     steps += [
-        ("Unfollow", platform.unfollow, account, result.unfollowed, result.failed_unfollows)
+        ("Unfollow", github.unfollow, account, result.unfollowed, result.failed_unfollows)
         for account in unfollows
     ]
     can_check = True
@@ -55,18 +55,18 @@ def apply_changes(
     except RateLimitError as error:
         result.stopped = str(error)
         can_check = False  # Asking for more right away would make it worse.
-    except PlatformError as error:
+    except GitHubError as error:
         result.stopped = str(error)
     except KeyboardInterrupt:
         result.stopped = "You stopped the run."
 
     if can_check and (result.followed or result.unfollowed):
-        _check(platform, result, sleep, log)
+        _check(github, result, sleep, log)
     return result
 
 
 def _check(
-    platform: Platform,
+    github: GitHub,
     result: RunResult,
     sleep: Callable[[float], None],
     log: Callable[[str], None],
@@ -74,8 +74,8 @@ def _check(
     """Move changes that were accepted but didn't happen to the failed lists."""
     try:
         sleep(PAUSE_SECONDS)
-        now = {account.key for account in platform.get_following()}
-    except (PlatformError, KeyboardInterrupt) as error:
+        now = {account.key for account in github.get_following()}
+    except (GitHubError, KeyboardInterrupt) as error:
         log(f"Couldn't check the changes: {error or 'stopped'}")
         return
 

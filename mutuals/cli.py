@@ -6,28 +6,27 @@ import argparse
 import sys
 import time
 from pathlib import Path
-from typing import Callable, Mapping, Optional, Sequence
+from typing import Callable, Optional, Sequence
 
 from .core import Account, SyncPlan, UnsafeDataError, build_plan
-from .platforms import PLATFORMS
-from .platforms.base import Platform, PlatformError
+from .github import GitHub, GitHubError
 from .runner import RunResult, apply_changes
 from .storage import BlockedAccounts, StorageError, load_env, load_exceptions
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_MAX = 50
+MAX_CHANGES = 50  # In one run, so that one yes can't send hundreds of follows.
 
 
 def main(
     argv: Optional[Sequence[str]] = None,
     root: Path = ROOT,
-    platforms: Mapping[str, type[Platform]] = PLATFORMS,
+    github_class: type[GitHub] = GitHub,
     sleep: Callable[[float], None] = time.sleep,
 ) -> int:
-    args = _parse_args(argv, platforms)
+    args = _parse_args(argv)
     try:
-        return _run(args, root, platforms[args.platform], sleep)
-    except (PlatformError, StorageError, UnsafeDataError) as error:
+        return _run(args, root, github_class, sleep)
+    except (GitHubError, StorageError, UnsafeDataError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
@@ -38,19 +37,19 @@ def main(
 def _run(
     args: argparse.Namespace,
     root: Path,
-    platform_class: type[Platform],
+    github_class: type[GitHub],
     sleep: Callable[[float], None],
 ) -> int:
-    platform = platform_class.from_env(load_env(root / ".env"))
-    exceptions_path = root / "exceptions" / f"{args.platform}.txt"
+    github = github_class.from_env(load_env(root / ".env"))
+    exceptions_path = root / "exceptions" / "github.txt"
     exceptions = load_exceptions(exceptions_path)
     if not exceptions:
         print(f"Note: no exceptions found in {exceptions_path}")
-    blocked = BlockedAccounts(root / "state" / f"{args.platform}.json")
+    blocked = BlockedAccounts(root / "state" / "github.json")
 
-    print(f"Signed in as {platform.check_access().username}. Loading your lists...")
-    followers = platform.get_followers()
-    following = platform.get_following()
+    print(f"Signed in as {github.check_access().username}. Loading your lists...")
+    followers = github.get_followers()
+    following = github.get_following()
     print(f"Followers: {len(followers)}. Following: {len(following)}.")
 
     plan = build_plan(followers, following, exceptions, set() if args.retry_blocked else blocked.keys)
@@ -58,19 +57,16 @@ def _run(
     if not plan.to_follow and not plan.to_unfollow:
         print("\nNothing to change.")
         return 0
-    if args.dry_run:
-        print("\nDry run: nothing was changed.")
-        return 0
 
     print()
-    follows = _confirm("Follow", plan.to_follow, args.max)
-    unfollows = _confirm("Unfollow", plan.to_unfollow, args.max - len(follows))
+    follows = _confirm("Follow", plan.to_follow, MAX_CHANGES)
+    unfollows = _confirm("Unfollow", plan.to_unfollow, MAX_CHANGES - len(follows))
     if not follows and not unfollows:
         print("Nothing was changed.")
         return 0
 
     print()
-    result = apply_changes(platform, follows, unfollows, sleep=sleep)
+    result = apply_changes(github, follows, unfollows, sleep=sleep)
     for account, reason in result.failed_follows:
         blocked.add(account.key, reason)
     for key in result.following_now or ():
@@ -81,34 +77,15 @@ def _run(
     return 1 if result.stopped else 0
 
 
-def _parse_args(argv: Optional[Sequence[str]], platforms: Mapping[str, type[Platform]]) -> argparse.Namespace:
+def _parse_args(argv: Optional[Sequence[str]]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="python3 -m mutuals",
-        description="Follow back your followers and unfollow people who don't follow you.",
-    )
-    parser.add_argument("platform", choices=sorted(platforms))
-    parser.add_argument("--dry-run", action="store_true", help="show the changes without making any")
-    parser.add_argument(
-        "--max",
-        type=_positive_int,
-        default=DEFAULT_MAX,
-        metavar="N",
-        help="most changes to make in one run (default: %(default)s)",
+        description="Follow back your GitHub followers and unfollow people who don't follow you.",
     )
     parser.add_argument(
         "--retry-blocked", action="store_true", help="try accounts that couldn't be followed before"
     )
     return parser.parse_args(argv)
-
-
-def _positive_int(text: str) -> int:
-    try:
-        number = int(text)
-    except ValueError:
-        number = 0
-    if number < 1:
-        raise argparse.ArgumentTypeError("must be a whole number, 1 or more")
-    return number
 
 
 def _confirm(verb: str, accounts: list[Account], limit: int) -> list[Account]:

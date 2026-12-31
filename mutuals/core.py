@@ -1,4 +1,4 @@
-"""Decides who to follow and unfollow. No network, no files, no platform details."""
+"""Decides who to follow and unfollow. No network and no files."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from typing import AbstractSet, Iterable
 class Account:
     username: str
     url: str = ""
-    # False for accounts that can never follow anyone, such as GitHub organizations.
+    # False for organizations, which can never follow anyone.
     can_follow_back: bool = True
 
     @property

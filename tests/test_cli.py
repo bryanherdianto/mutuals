@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from mutuals.cli import main
-from mutuals.platforms.github import GitHubPlatform
+from mutuals.github import GitHub
 
 from .fake_github import FakeGitHub
 
@@ -37,7 +37,7 @@ class CliTest(unittest.TestCase):
     def run_tool(self, fake, *args, answers=()):
         """Run the tool, answering its questions in order. Returns (exit code, output)."""
 
-        class LocalGitHub(GitHubPlatform):
+        class LocalGitHub(GitHub):
             def __init__(self, token):
                 super().__init__(token, api_root=fake.url)
 
@@ -46,9 +46,7 @@ class CliTest(unittest.TestCase):
         with redirect_stdout(output), redirect_stderr(output), mock.patch(
             "builtins.input", side_effect=list(answers) + [AssertionError("unexpected question")]
         ):
-            code = main(
-                ["github", *args], root=self.root, platforms={"github": LocalGitHub}, sleep=self.pauses.append
-            )
+            code = main(args, root=self.root, github_class=LocalGitHub, sleep=self.pauses.append)
         self.assertNotIn(TOKEN, output.getvalue())
         return code, output.getvalue()
 
@@ -65,18 +63,13 @@ class CliTest(unittest.TestCase):
         self.assertEqual(self.pauses, [2.0] * 6)  # Five between changes, one before the check.
         self.assertEqual(fake.tokens, {f"Bearer {TOKEN}"})
 
-    def test_dry_run_changes_nothing(self):
-        fake = self.github(followers=["a"], following=["x"])
-        code, output = self.run_tool(fake, "--dry-run")
-        self.assertEqual((code, fake.changes), (0, []))
-        self.assertIn("https://github.com/a", output)
-        self.assertFalse((self.root / "state").exists())
-
     def test_no_is_the_default(self):
         fake = self.github(followers=["a"], following=["x"])
-        self.run_tool(fake, answers=["", "n"])
-        self.run_tool(fake, answers=[EOFError, EOFError])
-        self.assertEqual(fake.changes, [])
+        for answers in (["", "n"], [EOFError, EOFError]):
+            code, output = self.run_tool(fake, answers=answers)
+            self.assertEqual((code, fake.changes), (0, []))
+            self.assertIn("https://github.com/a", output)
+        self.assertFalse((self.root / "state").exists())
 
     def test_each_question_is_separate(self):
         fake = self.github(followers=["a"], following=["x"])
@@ -91,9 +84,10 @@ class CliTest(unittest.TestCase):
         self.assertEqual((code, fake.changes), (0, []))
         self.assertIn("on your exception list (1)", output)
 
-    def test_max_covers_both_kinds_of_change(self):
+    def test_limit_covers_both_kinds_of_change(self):
         fake = self.github(followers=["a", "b"], following=["x", "y"])
-        self.run_tool(fake, "--max", "3", answers=["y", "y"])
+        with mock.patch("mutuals.cli.MAX_CHANGES", 3):
+            self.run_tool(fake, answers=["y", "y"])
         self.assertEqual(fake.changes, [("PUT", "a"), ("PUT", "b"), ("DELETE", "x")])
 
     def test_unfollowable_accounts_are_remembered_and_can_be_retried(self):

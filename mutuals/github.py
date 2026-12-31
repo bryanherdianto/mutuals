@@ -12,12 +12,27 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..core import Account
-from .base import ActionRejectedError, AuthError, Platform, PlatformError, RateLimitError
+from .core import Account
 
 API_ROOT = "https://api.github.com"
 TOKEN_NAME = "MUTUALS_GITHUB_TOKEN"
 TIMEOUT_SECONDS = 30
+
+
+class GitHubError(Exception):
+    """Something went wrong and the run should stop. The message is shown to the user."""
+
+
+class AuthError(GitHubError):
+    """The token is missing, wrong or not allowed to do this."""
+
+
+class RateLimitError(GitHubError):
+    """GitHub asked us to slow down."""
+
+
+class ActionRejectedError(Exception):
+    """GitHub refused this one account. The run can go on with the others."""
 
 
 @dataclass
@@ -31,19 +46,20 @@ class _Response:
         return str(self.data.get("message", "")) if isinstance(self.data, dict) else ""
 
 
-class GitHubPlatform(Platform):
+class GitHub:
     def __init__(self, token: str, api_root: str = API_ROOT) -> None:
         self._token = token
         self._api_root = api_root
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str]) -> GitHubPlatform:
+    def from_env(cls, env: Mapping[str, str]) -> GitHub:
         token = env.get(TOKEN_NAME, "").strip()
         if not token:
             raise AuthError(f"No GitHub token found. Copy .env.example to .env and set {TOKEN_NAME}.")
         return cls(token)
 
     def check_access(self) -> Account:
+        """Return the signed-in account, or raise AuthError if it can't follow people."""
         response = self._read(f"{self._api_root}/user")
         # GitHub lists a classic token's scopes in this header.
         scopes = {scope.strip() for scope in response.headers.get("x-oauth-scopes", "").split(",")}
@@ -67,23 +83,24 @@ class GitHubPlatform(Platform):
         self._change("DELETE", account)
 
     def _read_list(self, path: str) -> list[Account]:
+        """Return the whole list or raise, because a missing follower would get unfollowed."""
         accounts: list[Account] = []
         url = f"{self._api_root}{path}?per_page=100"
         while url:
             response = self._read(url)
             if not isinstance(response.data, list):
-                raise PlatformError("GitHub sent a list in a format this tool doesn't understand.")
+                raise GitHubError("GitHub sent a list in a format this tool doesn't understand.")
             accounts.extend(_to_account(item) for item in response.data)
             # Trust the Link header, not the page size: pages can come back short.
             url = _next_page(response.headers.get("link", ""))
             if url and not url.startswith(f"{self._api_root}/"):
-                raise PlatformError("GitHub sent a next-page link to another site. Stopping.")
+                raise GitHubError("GitHub sent a next-page link to another site. Stopping.")
         return accounts
 
     def _read(self, url: str) -> _Response:
         response = self._request("GET", url)
         if response.status != 200:
-            raise PlatformError(f"GitHub returned an error ({_describe(response)}). Try again later.")
+            raise GitHubError(f"GitHub returned an error ({_describe(response)}). Try again later.")
         return response
 
     def _change(self, method: str, account: Account) -> None:
@@ -93,7 +110,7 @@ class GitHubPlatform(Platform):
             return
         if response.status in (403, 404, 422):
             raise ActionRejectedError(_describe(response))
-        raise PlatformError(f"GitHub returned an error ({_describe(response)}). Try again later.")
+        raise GitHubError(f"GitHub returned an error ({_describe(response)}). Try again later.")
 
     def _request(self, method: str, url: str) -> _Response:
         request = urllib.request.Request(
@@ -117,7 +134,7 @@ class GitHubPlatform(Platform):
                 status = raw.getcode()
                 headers = {name.lower(): value for name, value in raw.headers.items()}
         except (OSError, http.client.HTTPException) as error:
-            raise PlatformError(f"Couldn't reach GitHub: {error}") from error
+            raise GitHubError(f"Couldn't reach GitHub: {error}") from error
 
         try:
             data = json.loads(body) if body else None
@@ -141,7 +158,7 @@ def _to_account(item: Any) -> Account:
             can_follow_back=item.get("type", "User") != "Organization",
         )
     except (KeyError, TypeError, AttributeError) as error:
-        raise PlatformError("GitHub sent an account in a format this tool doesn't understand.") from error
+        raise GitHubError("GitHub sent an account in a format this tool doesn't understand.") from error
 
 
 def _next_page(link_header: str) -> str:
